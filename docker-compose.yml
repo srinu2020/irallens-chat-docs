@@ -1,4 +1,3 @@
-version: "3.9"
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -8,7 +7,8 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: chatdocs
     ports:
-      - "5432:5432"
+      # Host 5432 is often already taken by a local Postgres; compose network still uses 5432.
+      - "5433:5432"
     volumes:
       - dbdata:/var/lib/postgresql/data
       - ./backend/src/migrations:/docker-entrypoint-initdb.d
@@ -24,6 +24,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/chatdocs
+      FRONTEND_URL: http://localhost:3000
     ports:
       - "4000:4000"
     depends_on:
@@ -33,9 +34,12 @@ services:
       - uploads:/app/uploads
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # Baked into the Next.js client bundle at build time.
+        NEXT_PUBLIC_API_URL: http://localhost:4000
     restart: unless-stopped
-    env_file: .env
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:4000
     ports:

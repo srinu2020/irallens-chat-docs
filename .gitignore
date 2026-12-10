@@ -1,7 +1,32 @@
-node_modules
+# dependencies
+node_modules/
+
+# secrets — never commit real keys
 .env
-dist
-.next
-uploads
+.env.local
+.env.*.local
+!.env.example
+
+# builds
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# uploads / runtime data
+uploads/
 *.log
+
+# OS / IDE
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# coverage / test
+coverage/
+
+# docker / misc
+*.pem

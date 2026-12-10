@@ -61,10 +61,10 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
     const documentId = docResult.rows[0].id;
     await client.query("COMMIT");
 
-    // Parse + chunk + embed. Synchronous for simplicity (documented risk for large PDFs).
+    // Parse + LangChain chunk + embed. Synchronous for simplicity (documented risk for large PDFs).
     const buffer = fs.readFileSync(storagePath);
     const parsed = await parsePdf(buffer);
-    const chunks = chunkPages(parsed.pages);
+    const chunks = await chunkPages(parsed.pages);
     const embeddings = await embedBatch(chunks.map((c) => c.content));
 
     const insertClient = await pool.connect();
@@ -110,23 +110,39 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
   }
 });
 
-// Hard delete: file + chunks + document row, in one transaction. Nothing soft-deleted.
+// Hard delete: the visible document AND every prior superseded version of the
+// same filename for this owner — files, chunk rows, document rows. Nothing soft-deleted.
 router.delete("/:id", async (req: AuthedRequest, res) => {
   const client = await pool.connect();
   try {
     const docResult = await client.query(
-      `SELECT storage_path FROM documents WHERE id = $1 AND owner_id = $2`,
+      `SELECT id, filename, storage_path FROM documents WHERE id = $1 AND owner_id = $2`,
       [req.params.id, req.userId]
     );
     if (docResult.rows.length === 0) return res.status(404).json({ error: "Document not found" });
-    const storagePath = docResult.rows[0].storage_path;
+    const { filename } = docResult.rows[0];
+
+    const allVersions = await client.query(
+      `SELECT id, storage_path FROM documents WHERE owner_id = $1 AND filename = $2`,
+      [req.userId, filename]
+    );
+    const ids = allVersions.rows.map((r) => r.id);
+    const paths = allVersions.rows.map((r) => r.storage_path);
 
     await client.query("BEGIN");
-    await client.query(`DELETE FROM chunks WHERE document_id = $1 AND owner_id = $2`, [req.params.id, req.userId]);
-    await client.query(`DELETE FROM documents WHERE id = $1 AND owner_id = $2`, [req.params.id, req.userId]);
+    await client.query(`DELETE FROM chunks WHERE owner_id = $1 AND document_id = ANY($2::uuid[])`, [
+      req.userId,
+      ids,
+    ]);
+    await client.query(`DELETE FROM documents WHERE owner_id = $1 AND id = ANY($2::uuid[])`, [
+      req.userId,
+      ids,
+    ]);
     await client.query("COMMIT");
 
-    if (fs.existsSync(storagePath)) fs.unlinkSync(storagePath);
+    for (const storagePath of paths) {
+      if (fs.existsSync(storagePath)) fs.unlinkSync(storagePath);
+    }
     res.json({ ok: true });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});

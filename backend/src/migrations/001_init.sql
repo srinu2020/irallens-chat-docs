@@ -32,12 +32,11 @@ CREATE TABLE IF NOT EXISTS chunks (
   page INT,
   chunk_index INT NOT NULL,
   content TEXT NOT NULL,
-  embedding vector(1536),
+  embedding vector(768), -- gemini-embedding-001 truncated to 768 (mock uses same dim)
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_owner ON chunks(owner_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
--- ivfflat needs ANALYZE after data exists; fine for this scale. Created after rows exist in practice,
--- but declaring it up front is harmless on an empty table.
-CREATE INDEX IF NOT EXISTS idx_chunks_embedding ON chunks USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
+-- HNSW works on small datasets without the empty-table / lists pitfalls of IVFFlat.
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding ON chunks USING hnsw (embedding vector_cosine_ops);

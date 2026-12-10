@@ -49,7 +49,10 @@ the rules/prompts that shaped the build, kept here so the process is auditable.
    guessing."
 5. "Make embeddings and the LLM call swappable behind USE_MOCK_AI, with the
    mock path deterministic (not random) so retrieval can be verified
-   end-to-end without API keys."
+   end-to-end without API keys. Use LangChain for chunking
+   (RecursiveCharacterTextSplitter), embeddings (OpenAIEmbeddings), a
+   custom BaseRetriever for owner-scoped pgvector search, and
+   ChatAnthropic for answers — keep privacy/versioning filters in our SQL."
 6. "Write the README against the six user quotes specifically — each one
    needs its own row explaining the actual mechanism, not generic text."
 

@@ -1,3 +1,5 @@
+import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
+import { Document } from "@langchain/core/documents";
 import { ParsedPage } from "./parse";
 
 export interface Chunk {
@@ -9,25 +11,30 @@ export interface Chunk {
 const CHUNK_SIZE = 800;
 const OVERLAP = 150;
 
-// Fixed-size sliding-window chunking with overlap, kept per-page so every
-// chunk can be cited back to an exact page number. Simple and predictable,
-// at the cost of sometimes splitting a table mid-row (documented risk).
-export function chunkPages(pages: ParsedPage[]): Chunk[] {
+// LangChain RecursiveCharacterTextSplitter, applied per-page so every chunk
+// keeps a page citation. Preferential splits on paragraphs/newlines before
+// hard character cuts.
+export async function chunkPages(pages: ParsedPage[]): Promise<Chunk[]> {
+  const splitter = new RecursiveCharacterTextSplitter({
+    chunkSize: CHUNK_SIZE,
+    chunkOverlap: OVERLAP,
+  });
+
   const chunks: Chunk[] = [];
   let globalIndex = 0;
+
   for (const page of pages) {
-    const text = page.text;
-    if (!text.trim()) continue;
-    let start = 0;
-    while (start < text.length) {
-      const end = Math.min(start + CHUNK_SIZE, text.length);
-      const content = text.slice(start, end).trim();
-      if (content) {
-        chunks.push({ page: page.page, index: globalIndex++, content });
-      }
-      if (end === text.length) break;
-      start = end - OVERLAP;
+    if (!page.text.trim()) continue;
+    const docs: Document[] = await splitter.createDocuments(
+      [page.text],
+      [{ page: page.page }]
+    );
+    for (const doc of docs) {
+      const content = doc.pageContent.trim();
+      if (!content) continue;
+      chunks.push({ page: page.page, index: globalIndex++, content });
     }
   }
+
   return chunks;
 }

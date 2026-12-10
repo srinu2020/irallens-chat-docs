@@ -4,6 +4,9 @@
 // come out as roughly-aligned rows rather than a true grid. See README "Risks".
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
 
+// Text extraction only — no worker / canvas needed in Node.
+(pdfjsLib as any).GlobalWorkerOptions.workerSrc = false;
+
 export interface ParsedPage {
   page: number;
   text: string;

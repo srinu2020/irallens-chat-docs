@@ -20,7 +20,16 @@ the fix was to rename the variable to `MAX_DISTANCE` and flip the comparison
 to `distance <= MAX_DISTANCE`, matching the actual semantics of the operator.
 This is now reflected in `backend/src/routes/chat.ts`.
 
+**Follow-up caught by end-to-end testing:** even after the comparison was
+fixed, `MAX_DISTANCE = 0.9` was too loose for the deterministic mock
+embeddings. An off-topic question ("capital of Mars…") still scored ~0.87
+and got an answer grounded in an unrelated handbook chunk. Measured
+relevant (~0.64) vs off-topic (~0.85+) distances against real uploaded
+chunks and tightened to `0.75`, which restores the product promise of
+refusing when nothing is relevant.
+
 **Lesson applied elsewhere in the repo:** anywhere pgvector's `<=>` operator
 is used, variable names and comments explicitly say "distance," and
 thresholds are phrased as "below this distance" rather than "above this
-similarity," to avoid the same class of mistake recurring.
+similarity," to avoid the same class of mistake recurring. Thresholds are
+also verified with a concrete relevant/irrelevant pair, not assumed.

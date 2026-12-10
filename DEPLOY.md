@@ -27,9 +27,9 @@ Using `render.yaml` in this repo (Render Blueprints):
 3. Replace the `chatdocs-db` database with your Neon/Supabase `DATABASE_URL`
    (set it directly as an env var on the backend service instead of the
    `fromDatabase` reference, since Render's own Postgres won't have pgvector).
-4. Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `USE_MOCK_AI=false` in the
-   Render dashboard's environment variables (marked `sync: false` so they're
-   not committed to the repo).
+4. Set `GOOGLE_API_KEY`, optionally `GEMINI_MODEL=gemini-3.5-flash-lite`, and
+   `USE_MOCK_AI=false` in the Render dashboard's environment variables
+   (marked `sync: false` so they're not committed to the repo).
 5. Deploy. Note the resulting backend URL, e.g. `https://chatdocs-backend.onrender.com`.
 
 ## 3. Frontend: Vercel
@@ -42,9 +42,10 @@ Using `render.yaml` in this repo (Render Blueprints):
 
 ## 4. CORS
 
-The backend's CORS config in `backend/src/index.ts` currently allows requests
-based on whether `NEXT_PUBLIC_API_URL` is set. For a stricter production
-setup, replace that with an explicit allow-list of your deployed Vercel URL.
+Set `FRONTEND_URL` on the backend to your deployed Vercel URL (e.g.
+`https://your-app.vercel.app`). The Express CORS config in
+`backend/src/index.ts` uses that value; without it, only `http://localhost:3000`
+is allowed.
 
 ## Local-only fallback
 

@@ -1,4 +1,11 @@
-import "dotenv/config";
+import path from "path";
+import dotenv from "dotenv";
+// Load .env from the repo root (works whether this runs inside Docker, where
+// env vars are injected directly and this is a harmless no-op, or standalone
+// via `npm run dev` from backend/, where dotenv/config's default of looking
+// only in the current directory would otherwise miss the root .env file).
+dotenv.config({ path: path.join(__dirname, "../../.env") });
+
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -9,10 +16,15 @@ import { requireAuth } from "./middleware/auth";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+process.on("unhandledRejection", (err) => {
+  console.error("Unhandled rejection (server stays up):", err);
+});
 
+// FRONTEND_URL lets you point this at a deployed frontend; defaults to the
+// local Next.js dev server.
 app.use(
   cors({
-    origin: process.env.NEXT_PUBLIC_API_URL ? true : "http://localhost:3000",
+    origin: process.env.FRONTEND_URL || "http://localhost:3000",
     credentials: true,
   })
 );

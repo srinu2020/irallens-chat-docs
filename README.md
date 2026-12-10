@@ -16,7 +16,7 @@ frontend, Express backend, Postgres + pgvector for storage and retrieval.
 | "I upload a newer version, I can't have answers coming from the old one." | Uploading a file with the same filename for the same user creates a new `document` row with an incremented `version`, and marks the previous version `superseded = true`. Retrieval always filters `superseded = false`. Superseded chunks are kept (for audit) but never retrieved. |
 | "My files are long PDFs full of tables, not neat text." | Parsing uses `pdf-parse` for text plus `pdfjs-dist` positional extraction to reconstruct simple tables row-by-row (see `backend/src/services/parse.ts`). This is a best-effort heuristic, not a full table-structure model — see Risks below. |
 | "Half my documents were written by other people, I don't always know what's in them." | No assumption is made about document content; chunking and retrieval are content-agnostic. The chat UI always shows citations so the user can verify an answer against the source even for documents they didn't write. |
-| "When I delete something, I expect it to be gone." | Delete removes the file from storage, deletes all `chunks` rows (and their embeddings) and the `documents` row in one transaction. Nothing is soft-deleted. Verified with `backend/src/routes/documents.ts` delete handler + a manual test in `AI_NOTES.md`. |
+| "When I delete something, I expect it to be gone." | Delete hard-removes the current document **and every superseded version of the same filename** for that user: storage files, `chunks` rows, and `documents` rows in one transaction. Nothing is soft-deleted. See `backend/src/routes/documents.ts`. |
 
 ## What I chose not to build, and why
 
@@ -32,21 +32,31 @@ frontend, Express backend, Postgres + pgvector for storage and retrieval.
 2. **Synchronous ingestion blocks the request** for large PDFs. A multi-hundred-page document could time out the HTTP request. Production fix: background job + polling/webhook for "ready" status.
 3. **Embedding mock vs. real provider mismatch.** By default this repo runs with deterministic mock embeddings and a mock LLM (no API keys required to evaluate it end-to-end). Retrieval quality with real embeddings will differ — see "Running with real AI providers" below.
 4. **No rate limiting / abuse protection** on upload or chat endpoints — fine for a take-home, not for production.
-5. **Chunking strategy (fixed-size with overlap) is simple.** It doesn't respect semantic boundaries (section headers, table boundaries), which can split a table mid-row and hurt retrieval precision on tabular data specifically — the exact failure mode a user flagged.
+5. **Chunking is LangChain recursive character splitting per page.** Better than a naive fixed window, but it still doesn't understand table structure — complex grids can still split mid-row and hurt retrieval on tabular PDFs.
 
 ## Architecture
 
 ```
 frontend (Next.js) --> backend (Express) --> Postgres + pgvector
-                                           --> OpenAI embeddings (or mock)
-                                           --> Claude (Anthropic) for answers (or mock)
+                                           --> LangChain (split / embed / retrieve / LLM)
+                                           --> Gemini embeddings (or mock)
+                                           --> Gemini Flash Lite via LangChain (or mock)
 ```
 
+RAG pieces use **LangChain** components; product rules (privacy, versioning, citations) stay in our code:
+
+| Step | LangChain component | Our code |
+|---|---|---|
+| Chunk | `RecursiveCharacterTextSplitter` | Per-page so citations keep page numbers |
+| Embed | `GoogleGenerativeAIEmbeddings` (`gemini-embedding-001` → 768-d) / mock | Stored in our `chunks` table |
+| Retrieve | Custom `OwnerScopedPgVectorRetriever` (`BaseRetriever`) | SQL filters `owner_id` + `superseded = false` |
+| Answer | `ChatGoogleGenerativeAI` (`gemini-3.5-flash-lite` free tier) | Prompt only gets retrieved chunks; empty → refuse |
+
 - **Auth**: email/password, bcrypt + JWT (httpOnly cookie).
-- **Upload**: multipart upload -> parse -> chunk (~800 chars, 150 overlap, page-tagged) -> embed -> store.
+- **Upload**: multipart upload -> parse -> LangChain chunk (~800 chars, 150 overlap, page-tagged) -> embed -> store.
 - **Versioning**: same filename + same owner -> new version row, old marked `superseded`.
-- **Query**: embed question -> cosine similarity search (pgvector `<=>`) scoped to `owner_id` and `superseded = false` -> top-k chunks -> prompt Claude with ONLY those chunks -> return answer + citations.
-- **Delete**: transactional hard delete of document + chunks + file.
+- **Query**: LangChain retriever embeds the question, runs pgvector cosine search scoped to this user and current docs, then `ChatAnthropic` answers from those chunks only.
+- **Delete**: transactional hard delete of all versions + chunks + files.
 
 ## Running it locally (one command)
 
@@ -55,23 +65,28 @@ Requirements: Docker + Docker Compose.
 ```bash
 cp .env.example .env
 docker compose up --build
+# If you previously ran compose with different DB credentials, reset the volume once:
+# docker compose down -v && docker compose up --build
 ```
 
 - Frontend: http://localhost:3000
 - Backend: http://localhost:4000
-- Postgres (with pgvector): localhost:5432
+- Postgres (with pgvector): localhost:5433 (host port; container uses 5432)
 
 This runs with **mock embeddings and a mock LLM by default** (`USE_MOCK_AI=true` in `.env.example`), so it works immediately with no API keys — sign up, upload a PDF, and ask questions; you'll get deterministic, clearly-labeled mock answers with real citations drawn from your real retrieved chunks (retrieval itself is real; only the embedding vectors and final answer text are mocked).
 
-### Running with real AI providers
+### Running with real AI providers (Gemini free tier)
 
 Set in `.env`:
 ```
 USE_MOCK_AI=false
-OPENAI_API_KEY=sk-...
-ANTHROPIC_API_KEY=sk-ant-...
+GOOGLE_API_KEY=your-google-ai-studio-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 ```
-Then `docker compose up --build` again. Embeddings come from OpenAI (`text-embedding-3-small`), answers from Claude (`claude-sonnet-4-5`).
+Then `docker compose up --build` again. Embeddings use LangChain `GoogleGenerativeAIEmbeddings`; answers use LangChain `ChatGoogleGenerativeAI`.
+
+**Important:** never commit `.env`. If a key was pasted into chat or a ticket, rotate it in Google AI Studio.
 
 ## Deploying live
 
