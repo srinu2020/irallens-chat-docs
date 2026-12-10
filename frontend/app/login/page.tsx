@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { api } from "../../lib/api";
 
 export default function LoginPage() {
@@ -21,15 +22,21 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-8">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 className="text-xl font-semibold">Log in</h1>
+    <main className="flex min-h-screen items-center justify-center px-6">
+      <form
+        onSubmit={onSubmit}
+        className="w-full max-w-sm space-y-4 rounded-3xl border border-ink-200 bg-white/80 p-8 shadow-composer backdrop-blur"
+      >
+        <div>
+          <p className="font-display text-2xl font-semibold text-ink-900">DocChat</p>
+          <h1 className="mt-1 text-sm text-ink-500">Log in to continue</h1>
+        </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <input
           type="email"
           required
           placeholder="Email"
-          className="w-full rounded-md border border-slate-300 px-3 py-2"
+          className="w-full rounded-2xl border border-ink-200 bg-ink-50/50 px-4 py-3 text-sm outline-none ring-accent focus:ring-2"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
@@ -37,15 +44,21 @@ export default function LoginPage() {
           type="password"
           required
           placeholder="Password"
-          className="w-full rounded-md border border-slate-300 px-3 py-2"
+          className="w-full rounded-2xl border border-ink-200 bg-ink-50/50 px-4 py-3 text-sm outline-none ring-accent focus:ring-2"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <button type="submit" className="w-full rounded-md bg-slate-900 px-4 py-2 text-white">
+        <button
+          type="submit"
+          className="w-full rounded-2xl bg-ink-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-ink-800"
+        >
           Log in
         </button>
-        <p className="text-sm text-slate-500">
-          No account? <a href="/signup" className="underline">Sign up</a>
+        <p className="text-center text-sm text-ink-500">
+          No account?{" "}
+          <Link href="/signup" className="font-medium text-accent hover:underline">
+            Sign up
+          </Link>
         </p>
       </form>
     </main>

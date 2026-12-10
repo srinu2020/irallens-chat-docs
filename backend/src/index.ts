@@ -12,7 +12,10 @@ import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth";
 import documentsRouter from "./routes/documents";
 import chatRouter from "./routes/chat";
+import conversationsRouter from "./routes/conversations";
 import { requireAuth } from "./middleware/auth";
+import { ensureSchema } from "./db";
+import { logRagConfig } from "./config/rag";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -37,8 +40,17 @@ app.use("/api/auth", authRouter);
 // /me needs auth to resolve userId, mounted separately so signup/login stay public
 app.get("/api/auth/me", requireAuth, (req: any, res) => res.json({ userId: req.userId }));
 app.use("/api/documents", documentsRouter);
+app.use("/api/conversations", conversationsRouter);
 app.use("/api/chat", chatRouter);
 
-app.listen(PORT, () => {
-  console.log(`Backend listening on :${PORT} (mock AI: ${process.env.USE_MOCK_AI !== "false"})`);
-});
+ensureSchema()
+  .then(() => {
+    logRagConfig();
+    app.listen(PORT, () => {
+      console.log(`Backend listening on :${PORT} (mock AI: ${process.env.USE_MOCK_AI !== "false"})`);
+    });
+  })
+  .catch((err) => {
+    console.error("Failed to ensure schema:", err);
+    process.exit(1);
+  });

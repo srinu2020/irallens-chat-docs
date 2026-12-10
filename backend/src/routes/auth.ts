@@ -1,7 +1,8 @@
 import { Router, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
+import fs from "fs";
 import { pool } from "../db";
-import { signToken } from "../middleware/auth";
+import { AuthedRequest, requireAuth, signToken } from "../middleware/auth";
 
 const router = Router();
 
@@ -63,6 +64,35 @@ router.post("/login", async (req, res) => {
 router.post("/logout", (_req, res) => {
   res.clearCookie("token", authCookieOptions());
   res.json({ ok: true });
+});
+
+// Complete account deletion: files on disk + DB rows (CASCADE removes docs/versions/chunks/chats).
+router.delete("/account", requireAuth, async (req: AuthedRequest, res) => {
+  const client = await pool.connect();
+  try {
+    const versions = await client.query(
+      `SELECT storage_path FROM document_versions WHERE owner_id = $1`,
+      [req.userId]
+    );
+    const paths = versions.rows.map((r) => r.storage_path as string);
+
+    await client.query("BEGIN");
+    await client.query(`DELETE FROM users WHERE id = $1`, [req.userId]);
+    await client.query("COMMIT");
+
+    for (const storagePath of paths) {
+      if (storagePath && fs.existsSync(storagePath)) fs.unlinkSync(storagePath);
+    }
+
+    res.clearCookie("token", authCookieOptions());
+    res.json({ ok: true });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Account deletion failed:", err);
+    res.status(500).json({ error: "Failed to delete account" });
+  } finally {
+    client.release();
+  }
 });
 
 export default router;

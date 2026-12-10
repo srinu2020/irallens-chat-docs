@@ -2,6 +2,7 @@ import { BaseRetriever, type BaseRetrieverInput } from "@langchain/core/retrieve
 import { Document } from "@langchain/core/documents";
 import { pool, toVectorLiteral } from "../db";
 import { embed } from "./embeddings";
+import { ragConfig } from "../config/rag";
 
 export interface RetrievedHit {
   content: string;
@@ -16,11 +17,15 @@ export interface OwnerScopedRetrieverInput extends BaseRetrieverInput {
   maxDistance?: number;
 }
 
-/**
- * LangChain retriever that runs pgvector cosine search scoped to one user's
- * current (non-superseded) documents. Privacy + versioning stay in SQL — we
- * do not use a generic LangChain vector store that couldn't enforce owner_id.
- */
+export function expandQueryForRetrieval(question: string): string {
+  const q = question.trim();
+  return (
+    `${q}\n\n` +
+    `Retrieve passages about skills, technologies, tools, experience, education, ` +
+    `projects, responsibilities, policies, dates, and other concrete facts in the documents.`
+  );
+}
+
 export class OwnerScopedPgVectorRetriever extends BaseRetriever {
   lc_namespace = ["chatdocs", "retrievers"];
 
@@ -31,8 +36,8 @@ export class OwnerScopedPgVectorRetriever extends BaseRetriever {
   constructor(fields: OwnerScopedRetrieverInput) {
     super(fields);
     this.ownerId = fields.ownerId;
-    this.k = fields.k ?? 6;
-    this.maxDistance = fields.maxDistance ?? 0.75;
+    this.k = fields.k ?? ragConfig.topK;
+    this.maxDistance = fields.maxDistance ?? ragConfig.maxDistance;
   }
 
   async _getRelevantDocuments(query: string): Promise<Document[]> {
@@ -50,26 +55,32 @@ export class OwnerScopedPgVectorRetriever extends BaseRetriever {
     );
   }
 
-  /** Same retrieval as `_getRelevantDocuments`, returned as plain hits for the API. */
   async search(query: string): Promise<RetrievedHit[]> {
-    const queryEmbedding = await embed(query);
+    const queryEmbedding = await embed(expandQueryForRetrieval(query));
     const result = await pool.query(
       `SELECT c.content, c.page, d.filename, (c.embedding <=> $1) AS distance
-       FROM chunks c
+       FROM document_chunks c
+       JOIN document_versions v ON v.id = c.version_id
        JOIN documents d ON d.id = c.document_id
-       WHERE c.owner_id = $2 AND d.superseded = false AND d.status = 'ready'
+       WHERE c.owner_id = $2
+         AND v.is_active = true
+         AND v.status = 'ready'
        ORDER BY c.embedding <=> $1
        LIMIT $3`,
       [toVectorLiteral(queryEmbedding), this.ownerId, this.k]
     );
 
-    return result.rows
-      .filter((r) => Number(r.distance) <= this.maxDistance)
-      .map((r) => ({
-        content: r.content as string,
-        page: r.page as number | null,
-        filename: r.filename as string,
-        distance: Number(r.distance),
-      }));
+    const ranked = result.rows.map((r) => ({
+      content: r.content as string,
+      page: r.page as number | null,
+      filename: r.filename as string,
+      distance: Number(r.distance),
+    }));
+
+    if (ranked.length === 0) return [];
+
+    const best = ranked[0].distance;
+    const band = best + ragConfig.distanceBand;
+    return ranked.filter((r) => r.distance <= this.maxDistance && r.distance <= band);
   }
 }

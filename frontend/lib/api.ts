@@ -17,8 +17,10 @@ export const api = {
   login: (email: string, password: string) =>
     request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
+  deleteAccount: () => request("/api/auth/account", { method: "DELETE" }),
   me: () => request("/api/auth/me"),
   listDocuments: () => request("/api/documents"),
+  getSuggestions: () => request("/api/documents/suggestions"),
   deleteDocument: (id: string) => request(`/api/documents/${id}`, { method: "DELETE" }),
   async uploadDocument(file: File) {
     const form = new FormData();
@@ -32,5 +34,17 @@ export const api = {
     if (!res.ok) throw new Error(data.error || "Upload failed");
     return data;
   },
-  ask: (question: string) => request("/api/chat", { method: "POST", body: JSON.stringify({ question }) }),
+  listConversations: () => request("/api/conversations"),
+  getConversation: (id: string) => request(`/api/conversations/${id}`),
+  deleteConversation: (id: string) => request(`/api/conversations/${id}`, { method: "DELETE" }),
+  ask: (question: string, conversationId?: string | null) =>
+    request("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ question, conversationId: conversationId || undefined }),
+    }),
+  feedback: (messageId: string, feedback: "up" | "down", note?: string) =>
+    request("/api/chat/feedback", {
+      method: "POST",
+      body: JSON.stringify({ messageId, feedback, note }),
+    }),
 };

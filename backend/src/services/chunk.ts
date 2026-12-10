@@ -1,5 +1,6 @@
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { Document } from "@langchain/core/documents";
+import { ragConfig } from "../config/rag";
 import { ParsedPage } from "./parse";
 
 export interface Chunk {
@@ -8,16 +9,12 @@ export interface Chunk {
   content: string;
 }
 
-const CHUNK_SIZE = 800;
-const OVERLAP = 150;
-
-// LangChain RecursiveCharacterTextSplitter, applied per-page so every chunk
-// keeps a page citation. Preferential splits on paragraphs/newlines before
-// hard character cuts.
+// LangChain splitter per page — keeps page citations. Tunable via RAG_CHUNK_*.
 export async function chunkPages(pages: ParsedPage[]): Promise<Chunk[]> {
   const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: CHUNK_SIZE,
-    chunkOverlap: OVERLAP,
+    chunkSize: ragConfig.chunkSize,
+    chunkOverlap: ragConfig.chunkOverlap,
+    separators: ["\n\n", "\n•", "\n|", "\n-", "\n", ". ", " | ", " ", ""],
   });
 
   const chunks: Chunk[] = [];
@@ -27,7 +24,7 @@ export async function chunkPages(pages: ParsedPage[]): Promise<Chunk[]> {
     if (!page.text.trim()) continue;
     const docs: Document[] = await splitter.createDocuments(
       [page.text],
-      [{ page: page.page }]
+      [{ page: page.page, usedOcr: page.usedOcr }]
     );
     for (const doc of docs) {
       const content = doc.pageContent.trim();
