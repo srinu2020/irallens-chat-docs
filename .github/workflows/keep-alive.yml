@@ -1,0 +1,35 @@
+# Ping the Render API so free-tier dynos don't sleep during assignment review.
+# Runs every 10 minutes. Safe to delete after the take-home is done.
+#
+# Optional repo variable:
+#   KEEP_ALIVE_URL  (default: production health URL below)
+
+name: Keep backend awake
+
+on:
+  schedule:
+    # Every 10 minutes (UTC). GitHub cron can drift a few minutes.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health check
+        env:
+          URL: ${{ vars.KEEP_ALIVE_URL || 'https://virallens-chat-docs-5a6w.onrender.com/health' }}
+        run: |
+          echo "Pinging $URL"
+          # Retry a few times in case the dyno is mid-wake.
+          for i in 1 2 3 4 5; do
+            if curl -fsS --max-time 90 "$URL"; then
+              echo
+              echo "OK (attempt $i)"
+              exit 0
+            fi
+            echo "Attempt $i failed; waiting…"
+            sleep 15
+          done
+          echo "All attempts failed (non-fatal for keep-alive)"
+          exit 0
