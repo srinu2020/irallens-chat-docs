@@ -152,13 +152,20 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     setUploading(true);
     setUploadError("");
     try {
-      await api.uploadDocument(file);
+      // Fast accept (202): file stored, parse/embed continue in background.
+      const data = await api.uploadDocument(file);
       await refreshDocs();
       setDocsOpen(true);
-      // Only after a successful upload in this session do we show chips.
+      const docId = data.document?.id as string | undefined;
+      if (docId) {
+        // Poll until ready so suggestions use the new chunks.
+        await api.waitForDocument(docId);
+        await refreshDocs();
+      }
       await loadSuggestions();
     } catch (err: any) {
       setUploadError(err.message);
+      await refreshDocs();
     } finally {
       setUploading(false);
       if (fileInput.current) fileInput.current.value = "";
@@ -405,7 +412,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                     className="mt-8 rounded-2xl bg-ink-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-ink-800 animate-fade-up"
                     style={{ animationDelay: "80ms" }}
                   >
-                    {uploading || loadingSuggestions ? "Uploading…" : "Upload PDF"}
+                    {uploading || loadingSuggestions ? "Processing…" : "Upload PDF"}
                   </button>
                   <p className="mt-4 text-xs text-ink-400 animate-fade-up" style={{ animationDelay: "100ms" }}>
                     Or use the paperclip under the message box
@@ -538,7 +545,11 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
         <div className="shrink-0 px-4 pb-5 pt-2">
           <div className="mx-auto max-w-2xl">
             {uploadError && <p className="mb-2 px-1 text-xs text-red-600">{uploadError}</p>}
-            {uploading && <p className="mb-2 px-1 text-xs text-ink-500">Uploading PDF…</p>}
+            {uploading && (
+              <p className="mb-2 px-1 text-xs text-ink-500">
+                Uploading… then parsing & embedding in the background (you can watch status under Your files).
+              </p>
+            )}
 
             <form onSubmit={onAsk}>
               <div className="shadow-composer flex items-end gap-1 rounded-3xl border border-ink-200 bg-white px-2 py-2">

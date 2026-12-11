@@ -20,6 +20,7 @@ export const api = {
   deleteAccount: () => request("/api/auth/account", { method: "DELETE" }),
   me: () => request("/api/auth/me"),
   listDocuments: () => request("/api/documents"),
+  getDocument: (id: string) => request(`/api/documents/${id}`),
   getSuggestions: () => request("/api/documents/suggestions"),
   deleteDocument: (id: string) => request(`/api/documents/${id}`, { method: "DELETE" }),
   async uploadDocument(file: File) {
@@ -31,8 +32,23 @@ export const api = {
       body: form,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Upload failed");
+    // 202 = accepted, processing in background
+    if (!res.ok && res.status !== 202) throw new Error(data.error || "Upload failed");
     return data;
+  },
+  /** Poll until status is ready or failed (or timeout). */
+  async waitForDocument(id: string, opts?: { timeoutMs?: number; intervalMs?: number }) {
+    const timeoutMs = opts?.timeoutMs ?? 180_000;
+    const intervalMs = opts?.intervalMs ?? 1500;
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const data = await request(`/api/documents/${id}`);
+      const status = data.document?.status as string;
+      if (status === "ready") return data.document;
+      if (status === "failed") throw new Error("Document processing failed");
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+    throw new Error("Timed out waiting for document processing");
   },
   listConversations: () => request("/api/conversations"),
   getConversation: (id: string) => request(`/api/conversations/${id}`),

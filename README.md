@@ -16,7 +16,7 @@
 ## 1. What this product does
 
 1. Sign up / log in (email + password, JWT httpOnly cookie).
-2. Upload a PDF (tables OK; scanned pages get OCR when text is missing).
+2. Upload a PDF (tables OK; scanned pages get OCR when text is missing). Upload returns quickly (`202`); parse/OCR/embed continue in the background while the UI polls until `ready`.
 3. Chat in a ChatGPT-style UI (`/dashboard`, chats at `/dashboard/c/[id]`).
 4. Answers include **sources** (filename, page, snippet).
 5. Same filename uploaded again = **new version**; retrieval uses only the active version.
@@ -54,9 +54,9 @@ If the UI hangs on first click after idle, wait for Render to wake (or hit `/hea
                     └─────────────────┘
 ```
 
-### Upload path
+### Upload path (async)
 
-`POST /api/documents/upload` → multer temp → **S3** (or local disk) → `pdfjs` text (+ **OCR** on near-empty pages) → LangChain split **per page** → embed → insert chunks → mark version `ready` + `is_active` (only after success).
+`POST /api/documents/upload` → store PDF on **S3** → insert version `status=processing` → **HTTP 202** immediately → background job (`services/ingest.ts`): parse (+ OCR) → chunk → embed → activate `ready`. UI polls `GET /api/documents/:id` until ready/failed.
 
 ### Ask path
 
@@ -183,7 +183,7 @@ Deploy details: [`DEPLOY.md`](DEPLOY.md).
 ## 11. Honest limits
 
 1. Table layout is heuristic; complex merged cells still fail.  
-2. Sync upload + OCR can time out on huge scans.  
+2. Huge scans still take wall-clock time in the background; free Render may kill long jobs if the dyno sleeps mid-ingest.  
 3. Render free cold starts (called out above).  
 4. No rate limiting / abuse protection.  
 5. Fine-tuning not done — logging + eval first.

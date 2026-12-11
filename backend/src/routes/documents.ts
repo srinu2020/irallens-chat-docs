@@ -2,13 +2,11 @@ import { Router } from "express";
 import multer from "multer";
 import fs from "fs";
 import path from "path";
-import { pool, toVectorLiteral } from "../db";
+import { pool } from "../db";
 import { AuthedRequest, requireAuth } from "../middleware/auth";
-import { parsePdf } from "../services/parse";
-import { chunkPages } from "../services/chunk";
-import { embedBatch } from "../services/embeddings";
 import { suggestQuestionsForUser } from "../services/suggestions";
 import { deleteStored, savePdf } from "../services/storage";
+import { processDocumentVersion } from "../services/ingest";
 
 const router = Router();
 
@@ -24,17 +22,23 @@ function unlinkQuiet(p?: string) {
   if (p && fs.existsSync(p)) fs.unlinkSync(p);
 }
 
-// List active (is_active) versions for this user only.
+// Latest version per document (includes processing/failed — not only is_active).
 router.get("/", async (req: AuthedRequest, res) => {
   const result = await pool.query(
-    `SELECT d.id, d.filename, v.version, v.status, v.page_count, v.scanned_page_warning, v.created_at
+    `SELECT DISTINCT ON (d.id)
+       d.id, d.filename, v.id AS version_id, v.version, v.status,
+       v.page_count, v.scanned_page_warning, v.created_at
      FROM documents d
-     JOIN document_versions v ON v.document_id = d.id AND v.is_active = true
+     JOIN document_versions v ON v.document_id = d.id
      WHERE d.owner_id = $1
-     ORDER BY v.created_at DESC`,
+     ORDER BY d.id, v.version DESC`,
     [req.userId]
   );
-  res.json({ documents: result.rows });
+  // Sort by newest activity for the UI.
+  const documents = result.rows.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+  res.json({ documents });
 });
 
 router.get("/suggestions", async (req: AuthedRequest, res) => {
@@ -47,6 +51,26 @@ router.get("/suggestions", async (req: AuthedRequest, res) => {
   }
 });
 
+// Single document + latest version status (for polling while processing).
+router.get("/:id", async (req: AuthedRequest, res) => {
+  const result = await pool.query(
+    `SELECT d.id, d.filename, v.id AS version_id, v.version, v.status,
+            v.page_count, v.scanned_page_warning, v.created_at
+     FROM documents d
+     JOIN document_versions v ON v.document_id = d.id
+     WHERE d.id = $1 AND d.owner_id = $2
+     ORDER BY v.version DESC
+     LIMIT 1`,
+    [req.params.id, req.userId]
+  );
+  if (result.rows.length === 0) return res.status(404).json({ error: "Document not found" });
+  res.json({ document: result.rows[0] });
+});
+
+/**
+ * Fast upload: store PDF + create processing version, return immediately.
+ * Parse / OCR / embed run in the background (see processDocumentVersion).
+ */
 router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: "No file uploaded" });
@@ -63,7 +87,6 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
   try {
     const buffer = fs.readFileSync(file.path);
 
-    // Logical document upsert (owner-scoped). Do NOT deactivate the old version yet.
     const existingDoc = await pool.query(
       `SELECT id FROM documents WHERE owner_id = $1 AND filename = $2`,
       [req.userId, file.originalname]
@@ -88,7 +111,6 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
     storagePath = await savePdf(req.userId!, file.originalname, buffer);
     unlinkQuiet(file.path);
 
-    // New version starts inactive — old active version keeps serving retrieval until success.
     const versionInsert = await pool.query(
       `INSERT INTO document_versions
          (document_id, owner_id, version, storage_path, status, is_active)
@@ -98,64 +120,32 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
     );
     versionId = versionInsert.rows[0].id;
 
-    const parsed = await parsePdf(buffer);
-    const chunks = await chunkPages(parsed.pages);
-    const embeddings = await embedBatch(chunks.map((c) => c.content));
-
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-
-      for (let i = 0; i < chunks.length; i++) {
-        const c = chunks[i];
-        await client.query(
-          `INSERT INTO document_chunks
-             (version_id, document_id, owner_id, page, chunk_index, content, embedding)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [versionId, documentId, req.userId, c.page, c.index, c.content, toVectorLiteral(embeddings[i])]
-        );
-      }
-
-      // Activate only after successful processing.
-      await client.query(
-        `UPDATE document_versions SET is_active = false
-         WHERE document_id = $1 AND owner_id = $2 AND id <> $3`,
-        [documentId, req.userId, versionId]
-      );
-      await client.query(
-        `UPDATE document_versions
-         SET status = 'ready', is_active = true, page_count = $1, scanned_page_warning = $2
-         WHERE id = $3 AND owner_id = $4`,
-        [parsed.pageCount, parsed.scannedPageWarning, versionId, req.userId]
-      );
-
-      await client.query("COMMIT");
-    } catch (e) {
-      await client.query("ROLLBACK");
-      await pool.query(
-        `UPDATE document_versions SET status = 'failed', is_active = false WHERE id = $1`,
-        [versionId]
-      );
-      throw e;
-    } finally {
-      client.release();
-    }
-
-    res.json({
+    // Respond before heavy work.
+    res.status(202).json({
       document: {
         id: documentId,
         filename: file.originalname,
         version: nextVersion,
-        pageCount: parsed.pageCount,
-        chunkCount: chunks.length,
-        scannedPageWarning: parsed.scannedPageWarning,
+        versionId,
+        status: "processing",
       },
+      message: "Upload accepted. Parsing and embedding continue in the background.",
+    });
+
+    // Fire-and-forget ingest (errors mark version failed).
+    void processDocumentVersion({
+      ownerId: req.userId!,
+      documentId: documentId!,
+      versionId: versionId!,
+      buffer,
     });
   } catch (err) {
     console.error("Upload failed:", err);
     unlinkQuiet(file?.path);
     if (storagePath) await deleteStored(storagePath).catch(() => {});
-    res.status(500).json({ error: "Upload or processing failed" });
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Upload failed" });
+    }
   }
 });
 
@@ -176,7 +166,6 @@ router.delete("/:id", async (req: AuthedRequest, res) => {
     const paths = versions.rows.map((r) => r.storage_path as string);
 
     await client.query("BEGIN");
-    // Cascades: document_chunks via version/document FKs, versions via document FK.
     await client.query(`DELETE FROM documents WHERE id = $1 AND owner_id = $2`, [
       req.params.id,
       req.userId,
