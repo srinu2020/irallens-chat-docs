@@ -9,11 +9,15 @@ const router = Router();
 // Cross-origin deploy (e.g. Vercel frontend + Render API) needs SameSite=None; Secure.
 // Localhost same-site ports work with Lax.
 function authCookieOptions(): CookieOptions {
-  const crossSite = Boolean(process.env.FRONTEND_URL && !process.env.FRONTEND_URL.includes("localhost"));
+  // Any non-localhost frontend (incl. Vercel previews) needs SameSite=None; Secure.
+  const frontend = process.env.FRONTEND_URL || "";
+  const crossSite =
+    process.env.NODE_ENV === "production" ||
+    (Boolean(frontend) && !frontend.includes("localhost"));
   return {
     httpOnly: true,
     sameSite: crossSite ? "none" : "lax",
-    secure: crossSite || process.env.NODE_ENV === "production",
+    secure: crossSite,
     maxAge: 7 * 24 * 3600 * 1000,
   };
 }

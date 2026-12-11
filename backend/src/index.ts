@@ -17,6 +17,7 @@ import { requireAuth } from "./middleware/auth";
 import { ensureSchema } from "./db";
 import { logRagConfig } from "./config/rag";
 import { logStorageConfig } from "./services/storage";
+import { buildAllowedOrigins, corsOriginDelegate } from "./config/cors";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -24,11 +25,11 @@ process.on("unhandledRejection", (err) => {
   console.error("Unhandled rejection (server stays up):", err);
 });
 
-// FRONTEND_URL lets you point this at a deployed frontend; defaults to the
-// local Next.js dev server.
+// FRONTEND_URL (+ optional FRONTEND_URLS) and Vercel preview URLs for this project.
+const allowedOrigins = buildAllowedOrigins();
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: corsOriginDelegate(allowedOrigins),
     credentials: true,
   })
 );
