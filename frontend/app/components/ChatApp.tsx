@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { SourceList } from "./SourceList";
+import { useColdStartHint, useToast } from "./Toast";
 
 interface Doc {
   id: string;
@@ -38,6 +39,8 @@ interface Conversation {
 
 export function ChatApp({ conversationId }: { conversationId?: string }) {
   const router = useRouter();
+  const toast = useToast();
+  useColdStartHint();
   const routeId = conversationId || null;
 
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -60,7 +63,10 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    api.me().catch(() => router.push("/login"));
+    api.me().catch(() => {
+      toast.warning("Session expired", "Please log in again.");
+      router.push("/login");
+    });
     refreshDocs();
     refreshConversations();
   }, []);
@@ -153,19 +159,26 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     setUploading(true);
     setUploadError("");
     try {
+      toast.info("Uploading PDF…", file.name);
       // Fast accept (202): file stored, parse/embed continue in background.
       const data = await api.uploadDocument(file);
       await refreshDocs();
       setDocsOpen(true);
       const docId = data.document?.id as string | undefined;
+      toast.info(
+        "Processing in background",
+        "Parsing, OCR (if needed), and embeddings — this can take a minute."
+      );
       if (docId) {
         // Poll until ready so suggestions use the new chunks.
         await api.waitForDocument(docId);
         await refreshDocs();
       }
+      toast.success("Document ready", "You can ask questions about this PDF now.");
       await loadSuggestions();
     } catch (err: any) {
       setUploadError(err.message);
+      toast.error("Upload failed", err.message);
       await refreshDocs();
     } finally {
       setUploading(false);
@@ -174,15 +187,25 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
   }
 
   async function onDeleteDoc(id: string) {
-    await api.deleteDocument(id);
-    await refreshDocs();
+    try {
+      await api.deleteDocument(id);
+      toast.success("Document deleted");
+      await refreshDocs();
+    } catch (err: any) {
+      toast.error("Could not delete document", err.message);
+    }
   }
 
   async function onDeleteConversation(id: string, e: React.MouseEvent) {
     e.stopPropagation();
-    await api.deleteConversation(id);
-    await refreshConversations();
-    if (routeId === id) router.push("/dashboard");
+    try {
+      await api.deleteConversation(id);
+      toast.success("Chat deleted");
+      await refreshConversations();
+      if (routeId === id) router.push("/dashboard");
+    } catch (err: any) {
+      toast.error("Could not delete chat", err.message);
+    }
   }
 
   async function onAsk(e?: FormEvent) {
@@ -209,8 +232,12 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
       if (data.conversationId && data.conversationId !== routeId) {
         router.replace(`/dashboard/c/${data.conversationId}`);
       }
+      if (!data.citations?.length) {
+        toast.warning("No sources found", "The answer may be a refusal — nothing relevant was retrieved.");
+      }
     } catch (err: any) {
       setMessages((m) => [...m, { role: "assistant", text: `Error: ${err.message}` }]);
+      toast.error("Chat failed", err.message + " — if this is the first request, the API may still be waking up.");
     } finally {
       setAsking(false);
     }
@@ -229,7 +256,12 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
   }
 
   async function onLogout() {
-    await api.logout();
+    try {
+      await api.logout();
+      toast.info("Logged out");
+    } catch {
+      /* still leave */
+    }
     router.push("/login");
   }
 
@@ -240,8 +272,12 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     );
     try {
       await api.feedback(messageId, feedback);
+      toast.success(
+        feedback === "up" ? "Thanks for the feedback" : "Logged for tuning",
+        feedback === "down" ? "We’ll use this to improve retrieval later." : undefined
+      );
     } catch {
-      // keep optimistic UI; logging is best-effort for tuning
+      toast.warning("Could not save feedback");
     }
   }
 
@@ -250,8 +286,13 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
       "Delete your account permanently? This removes all documents, chats, and files. This cannot be undone."
     );
     if (!ok) return;
-    await api.deleteAccount();
-    router.push("/signup");
+    try {
+      await api.deleteAccount();
+      toast.success("Account deleted");
+      router.push("/signup");
+    } catch (err: any) {
+      toast.error("Could not delete account", err.message);
+    }
   }
 
   function newChat() {

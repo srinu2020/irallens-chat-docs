@@ -3,21 +3,30 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "../../lib/api";
+import { useToast } from "../components/Toast";
 
 export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const router = useRouter();
+  const toast = useToast();
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setBusy(true);
+    toast.info("Creating account…", "If this hangs, the API may be waking up (30–60s).");
     try {
       await api.signup(email, password);
+      toast.success("Account created", "You’re signed in — upload a PDF to start.");
       router.push("/dashboard");
     } catch (err: any) {
       setError(err.message);
+      toast.error("Signup failed", err.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -50,9 +59,10 @@ export default function SignupPage() {
         />
         <button
           type="submit"
-          className="w-full rounded-2xl bg-ink-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-ink-800"
+          disabled={busy}
+          className="w-full rounded-2xl bg-ink-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-ink-800 disabled:opacity-60"
         >
-          Sign up
+          {busy ? "Creating…" : "Sign up"}
         </button>
         <p className="text-center text-sm text-ink-500">
           Already have an account?{" "}
