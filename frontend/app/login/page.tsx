@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "../../lib/api";
 import { useToast } from "../components/Toast";
@@ -10,7 +9,6 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const router = useRouter();
   const toast = useToast();
 
   async function onSubmit(e: React.FormEvent) {
@@ -21,11 +19,11 @@ export default function LoginPage() {
     try {
       await api.login(email, password);
       toast.success("Welcome back");
-      router.push("/dashboard");
+      // Full navigation so the auth cookie is reliably available on the next page.
+      window.location.assign("/dashboard");
     } catch (err: any) {
       setError(err.message);
       toast.error("Login failed", err.message);
-    } finally {
       setBusy(false);
     }
   }

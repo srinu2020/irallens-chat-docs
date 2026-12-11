@@ -1,7 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "../../lib/api";
+import { ApiError, api } from "../../lib/api";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { SourceList } from "./SourceList";
 import { useColdStartHint, useToast } from "./Toast";
@@ -69,13 +69,23 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
       .then((data) => {
         const email = data?.user?.email as string | undefined;
         if (email) setUserEmail(email);
+        refreshDocs();
+        refreshConversations();
       })
-      .catch(() => {
-        toast.warning("Session expired", "Please log in again.");
-        router.push("/login");
+      .catch((err) => {
+        // Only bounce on real auth failures — not on transient API/network errors.
+        if (err instanceof ApiError && err.status === 401) {
+          toast.warning("Session expired", "Please log in again.");
+          router.push("/login");
+          return;
+        }
+        toast.error(
+          "Could not reach the API",
+          err instanceof Error ? err.message : "Try refreshing — the server may be waking up."
+        );
+        refreshDocs();
+        refreshConversations();
       });
-    refreshDocs();
-    refreshConversations();
   }, []);
 
   // Opening New chat (/dashboard) always resets to the upload prompt.
@@ -138,8 +148,12 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     try {
       const data = await api.listDocuments();
       setDocs(data.documents);
-    } catch {
-      router.push("/login");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        toast.warning("Session expired", "Please log in again.");
+        router.push("/login");
+      }
+      // Non-auth failures: leave the user on the dashboard (cold start / network).
     }
   }
 

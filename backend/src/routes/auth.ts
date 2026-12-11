@@ -19,7 +19,9 @@ function authCookieOptions(): CookieOptions {
     sameSite: crossSite ? "none" : "lax",
     secure: crossSite,
     maxAge: 7 * 24 * 3600 * 1000,
-  };
+    // CHIPS: helps Chrome accept the cross-site cookie (Vercel UI → Render API).
+    ...(crossSite ? { partitioned: true } : {}),
+  } as CookieOptions;
 }
 
 router.post("/signup", async (req, res) => {
