@@ -1,53 +1,120 @@
-# Deploying live
+# Deploying DocChat live
 
-This repo is deploy-ready but deploying it requires your own Vercel/Render
-(or equivalent) accounts and API keys — I can't create those or click
-"deploy" myself. Below is the exact path.
+Stack: **Neon (Postgres + pgvector)** → **Render (backend Docker)** → **Vercel (frontend)** → **S3 (PDFs)**.
 
-## 1. Database: Postgres with pgvector
+You need accounts on Neon, Render, Vercel, plus the AWS keys already in local `.env`.
 
-Render's free managed Postgres does **not** reliably support the `pgvector`
-extension. Two good options:
+---
 
-- **Neon** (https://neon.tech) — free tier, pgvector supported, run:
-  ```sql
-  CREATE EXTENSION IF NOT EXISTS vector;
-  ```
-  then paste `backend/src/migrations/001_init.sql` into the Neon SQL editor.
-- **Supabase** (https://supabase.com) — free tier, pgvector enabled via
-  Database > Extensions > vector, then run the same migration in the SQL editor.
+## 0. Push this repo to GitHub
 
-Either way you end up with a `DATABASE_URL` connection string.
+From the project root (after committing):
 
-## 2. Backend: Render (or Railway/Fly.io)
+```bash
+git push -u origin main
+```
 
-Using `render.yaml` in this repo (Render Blueprints):
-1. Push this repo to GitHub.
-2. In Render: New > Blueprint > point at the repo. It reads `render.yaml`.
-3. Replace the `chatdocs-db` database with your Neon/Supabase `DATABASE_URL`
-   (set it directly as an env var on the backend service instead of the
-   `fromDatabase` reference, since Render's own Postgres won't have pgvector).
-4. Set `GOOGLE_API_KEY`, optionally `GEMINI_MODEL=gemini-3.5-flash-lite`, and
-   `USE_MOCK_AI=false` in the Render dashboard's environment variables
-   (marked `sync: false` so they're not committed to the repo).
-5. Deploy. Note the resulting backend URL, e.g. `https://chatdocs-backend.onrender.com`.
+Repo expected: `https://github.com/srinu2020/irallens-chat-docs`
 
-## 3. Frontend: Vercel
+---
 
-1. In Vercel: New Project > import this repo > set **Root Directory** to `frontend`.
-2. `vercel.json` in the repo already sets the build/install commands.
-3. Add an environment variable `NEXT_PUBLIC_API_URL` = your Render backend URL
-   from step 2.
-4. Deploy.
+## 1. Database — Neon (pgvector)
 
-## 4. CORS
+1. Go to https://neon.tech → create a project (region close to you or to Render).
+2. Copy the connection string (`DATABASE_URL`, use the **pooled** or direct URL Neon shows).
+3. In Neon **SQL Editor**, run:
 
-Set `FRONTEND_URL` on the backend to your deployed Vercel URL (e.g.
-`https://your-app.vercel.app`). The Express CORS config in
-`backend/src/index.ts` uses that value; without it, only `http://localhost:3000`
-is allowed.
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
 
-## Local-only fallback
+You do **not** need to paste all migrations by hand — the backend runs `ensureSchema()` on boot and applies `backend/src/migrations/*.sql`.
 
-If you'd rather just hand over one command (no live hosting), `docker compose
-up --build` from the repo root runs the full stack locally — see `README.md`.
+> Prefer Neon/Supabase over Render’s free Postgres: that plan often cannot enable `pgvector`.
+
+---
+
+## 2. Backend — Render
+
+1. https://dashboard.render.com → **New** → **Blueprint** (or **Web Service**).
+2. Connect the GitHub repo; if Blueprint, it reads `render.yaml`.
+3. For the `chatdocs-backend` service, set environment variables:
+
+| Key | Value |
+|---|---|
+| `DATABASE_URL` | Neon connection string (override Blueprint DB if needed) |
+| `GOOGLE_API_KEY` | same as local `.env` |
+| `USE_MOCK_AI` | `false` |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` |
+| `JWT_SECRET` | long random string (or let Render generate) |
+| `FRONTEND_URL` | your Vercel URL (set after step 3; update + redeploy) |
+| `S3_BUCKET` | `virallens-docchat-uploads-prod` |
+| `S3_REGION` | `eu-north-1` |
+| `AWS_ACCESS_KEY_ID` | from IAM |
+| `AWS_SECRET_ACCESS_KEY` | from IAM |
+| `ENABLE_OCR` | `true` |
+| `PORT` | `4000` |
+
+4. Deploy. Wait until **Live**.
+5. Open `https://<your-service>.onrender.com/health` → should return `{"ok":true}`.
+6. Logs should show `Storage: S3 bucket=virallens-docchat-uploads-prod` and `Schema ensured`.
+
+**Note:** Render free tier spins down after idle; first request can take ~30–60s.
+
+---
+
+## 3. Frontend — Vercel
+
+1. https://vercel.com → **Add New** → **Project** → import the same GitHub repo.
+2. **Root Directory** = `frontend` (important).
+3. Framework: Next.js (auto).
+4. Environment variable:
+
+| Key | Value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://<your-service>.onrender.com` (no trailing slash) |
+
+5. Deploy. Copy the Vercel URL (e.g. `https://….vercel.app`).
+
+---
+
+## 4. Wire CORS
+
+Back on Render → backend → Environment:
+
+- Set `FRONTEND_URL` = your Vercel URL (e.g. `https://your-app.vercel.app`)
+- Save → redeploy backend
+
+Without this, the browser blocks API calls from the live site.
+
+---
+
+## 5. Smoke test
+
+1. Open the Vercel URL → Sign up → Upload a PDF.
+2. Confirm the file appears in S3 (`virallens-docchat-uploads-prod` → Objects).
+3. Ask a question → citations should appear.
+4. Thumbs down should succeed (answer_logs).
+
+---
+
+## Checklist
+
+- [ ] Code pushed to GitHub  
+- [ ] Neon project + `CREATE EXTENSION vector`  
+- [ ] Render backend live + `/health` ok  
+- [ ] S3 + Gemini env vars set on Render  
+- [ ] Vercel frontend with `NEXT_PUBLIC_API_URL`  
+- [ ] `FRONTEND_URL` on Render = Vercel URL  
+- [ ] Upload visible in S3  
+
+---
+
+## Local fallback
+
+```bash
+docker compose up --build
+```
+
+See `README.md`. Do **not** use `docker compose down -v` unless you want to wipe the local DB.

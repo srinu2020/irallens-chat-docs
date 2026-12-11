@@ -16,6 +16,7 @@ import conversationsRouter from "./routes/conversations";
 import { requireAuth } from "./middleware/auth";
 import { ensureSchema } from "./db";
 import { logRagConfig } from "./config/rag";
+import { logStorageConfig } from "./services/storage";
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -46,6 +47,7 @@ app.use("/api/chat", chatRouter);
 ensureSchema()
   .then(() => {
     logRagConfig();
+    logStorageConfig();
     app.listen(PORT, () => {
       console.log(`Backend listening on :${PORT} (mock AI: ${process.env.USE_MOCK_AI !== "false"})`);
     });

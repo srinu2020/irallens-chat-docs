@@ -1,8 +1,8 @@
 import { Router, CookieOptions } from "express";
 import bcrypt from "bcryptjs";
-import fs from "fs";
 import { pool } from "../db";
 import { AuthedRequest, requireAuth, signToken } from "../middleware/auth";
+import { deleteStored } from "../services/storage";
 
 const router = Router();
 
@@ -66,7 +66,7 @@ router.post("/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
-// Complete account deletion: files on disk + DB rows (CASCADE removes docs/versions/chunks/chats).
+// Complete account deletion: stored files (S3 or disk) + DB rows (CASCADE).
 router.delete("/account", requireAuth, async (req: AuthedRequest, res) => {
   const client = await pool.connect();
   try {
@@ -81,7 +81,7 @@ router.delete("/account", requireAuth, async (req: AuthedRequest, res) => {
     await client.query("COMMIT");
 
     for (const storagePath of paths) {
-      if (storagePath && fs.existsSync(storagePath)) fs.unlinkSync(storagePath);
+      await deleteStored(storagePath);
     }
 
     res.clearCookie("token", authCookieOptions());

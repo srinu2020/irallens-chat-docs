@@ -2,21 +2,27 @@ import { Router } from "express";
 import multer from "multer";
 import fs from "fs";
 import path from "path";
-import { v4 as uuid } from "uuid";
 import { pool, toVectorLiteral } from "../db";
 import { AuthedRequest, requireAuth } from "../middleware/auth";
 import { parsePdf } from "../services/parse";
 import { chunkPages } from "../services/chunk";
 import { embedBatch } from "../services/embeddings";
 import { suggestQuestionsForUser } from "../services/suggestions";
+import { deleteStored, savePdf } from "../services/storage";
 
 const router = Router();
-const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, "../../uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 50 * 1024 * 1024 } });
+// Temp disk for multer; final storage is S3 (if configured) or permanent local uploads/.
+const TMP_DIR = process.env.UPLOAD_TMP_DIR || path.join(__dirname, "../../uploads/tmp");
+fs.mkdirSync(TMP_DIR, { recursive: true });
+
+const upload = multer({ dest: TMP_DIR, limits: { fileSize: 50 * 1024 * 1024 } });
 
 router.use(requireAuth);
+
+function unlinkQuiet(p?: string) {
+  if (p && fs.existsSync(p)) fs.unlinkSync(p);
+}
 
 // List active (is_active) versions for this user only.
 router.get("/", async (req: AuthedRequest, res) => {
@@ -45,16 +51,18 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
   const file = req.file;
   if (!file) return res.status(400).json({ error: "No file uploaded" });
   if (file.mimetype !== "application/pdf" && !file.originalname.toLowerCase().endsWith(".pdf")) {
-    fs.unlinkSync(file.path);
+    unlinkQuiet(file.path);
     return res.status(400).json({ error: "Only PDF files are supported in this version" });
   }
 
-  const storagePath = path.join(UPLOAD_DIR, `${uuid()}-${file.originalname}`);
   let versionId: string | null = null;
   let documentId: string | null = null;
   let nextVersion = 1;
+  let storagePath: string | null = null;
 
   try {
+    const buffer = fs.readFileSync(file.path);
+
     // Logical document upsert (owner-scoped). Do NOT deactivate the old version yet.
     const existingDoc = await pool.query(
       `SELECT id FROM documents WHERE owner_id = $1 AND filename = $2`,
@@ -77,7 +85,8 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
       nextVersion = 1;
     }
 
-    fs.renameSync(file.path, storagePath);
+    storagePath = await savePdf(req.userId!, file.originalname, buffer);
+    unlinkQuiet(file.path);
 
     // New version starts inactive — old active version keeps serving retrieval until success.
     const versionInsert = await pool.query(
@@ -89,7 +98,6 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
     );
     versionId = versionInsert.rows[0].id;
 
-    const buffer = fs.readFileSync(storagePath);
     const parsed = await parsePdf(buffer);
     const chunks = await chunkPages(parsed.pages);
     const embeddings = await embedBatch(chunks.map((c) => c.content));
@@ -145,7 +153,8 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
     });
   } catch (err) {
     console.error("Upload failed:", err);
-    if (file?.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    unlinkQuiet(file?.path);
+    if (storagePath) await deleteStored(storagePath).catch(() => {});
     res.status(500).json({ error: "Upload or processing failed" });
   }
 });
@@ -175,7 +184,7 @@ router.delete("/:id", async (req: AuthedRequest, res) => {
     await client.query("COMMIT");
 
     for (const storagePath of paths) {
-      if (fs.existsSync(storagePath)) fs.unlinkSync(storagePath);
+      await deleteStored(storagePath);
     }
     res.json({ ok: true });
   } catch (err) {

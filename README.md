@@ -54,7 +54,7 @@ RAG pieces use **LangChain** components; product rules (privacy, versioning, cit
 
 - **Auth**: email/password, bcrypt + JWT (httpOnly cookie). Account deletion supported.
 - **Schema**: `users`, `documents`, `document_versions`, `document_chunks`, `conversations`, `messages`, `message_sources`, `answer_logs`.
-- **Upload**: multipart → parse (+ OCR on empty pages) → LangChain chunk → embed → store on a new inactive version → activate only after success.
+- **Upload**: multipart → S3 (if `S3_BUCKET` set) or local disk → parse (+ OCR on empty pages) → LangChain chunk → embed → activate version only after success.
 - **Query**: owner-scoped pgvector over active versions; Gemini answers from excerpts only; citations persisted to `message_sources`; every turn logged to `answer_logs`.
 - **Delete**: document delete and account delete hard-remove DB rows + files.
 
@@ -98,7 +98,7 @@ Then `docker compose up --build` again. Embeddings use LangChain `GoogleGenerati
 
 ## Deploying live
 
-See `DEPLOY.md` for step-by-step Vercel (frontend) + Render (backend + Postgres) instructions, plus `vercel.json` / `render.yaml` already in the repo.
+See [`DEPLOY.md`](DEPLOY.md): Neon (pgvector) + Render (Docker backend) + Vercel (frontend) + S3 uploads. `vercel.json` / `render.yaml` are in the repo.
 
 ## AI tooling
 

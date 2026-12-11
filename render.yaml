@@ -1,3 +1,7 @@
+# Render Blueprint — backend only.
+# Use Neon/Supabase for Postgres+pgvector (Render free Postgres often lacks pgvector).
+# After create: set DATABASE_URL to your Neon URL and remove/ignore chatdocs-db if unused.
+
 databases:
   - name: chatdocs-db
     plan: free
@@ -10,6 +14,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     plan: free
+    healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -29,3 +34,14 @@ services:
         value: "4000"
       - key: FRONTEND_URL
         sync: false
+      # S3 uploads — set these in the Render dashboard (do not commit secrets)
+      - key: S3_BUCKET
+        value: "virallens-docchat-uploads-prod"
+      - key: S3_REGION
+        value: "eu-north-1"
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: ENABLE_OCR
+        value: "true"
