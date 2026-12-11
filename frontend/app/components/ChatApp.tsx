@@ -43,6 +43,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
   useColdStartHint();
   const routeId = conversationId || null;
 
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -63,10 +64,16 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    api.me().catch(() => {
-      toast.warning("Session expired", "Please log in again.");
-      router.push("/login");
-    });
+    api
+      .me()
+      .then((data) => {
+        const email = data?.user?.email as string | undefined;
+        if (email) setUserEmail(email);
+      })
+      .catch(() => {
+        toast.warning("Session expired", "Please log in again.");
+        router.push("/login");
+      });
     refreshDocs();
     refreshConversations();
   }, []);
@@ -421,7 +428,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
       </aside>
 
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-ink-200/60 px-4">
+        <header className="flex min-h-14 shrink-0 items-center gap-3 border-b border-ink-200/60 px-4 py-2">
           <button
             onClick={() => setSidebarOpen((v) => !v)}
             className="rounded-lg px-2 py-1.5 text-sm text-ink-500 transition hover:bg-ink-100 hover:text-ink-800"
@@ -429,9 +436,25 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
           >
             ☰
           </button>
-          <h1 className="truncate font-display text-lg font-semibold tracking-tight text-ink-900">
+          <h1 className="min-w-0 flex-1 truncate font-display text-lg font-semibold tracking-tight text-ink-900">
             {activeTitle}
           </h1>
+          {userEmail && (
+            <div className="flex max-w-[40%] shrink-0 flex-col items-center gap-0.5 pl-2 text-center">
+              <span
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-ink-900 text-white"
+                aria-hidden
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
+                </svg>
+              </span>
+              <span className="max-w-full truncate text-[10px] leading-tight text-ink-500" title={userEmail}>
+                {userEmail}
+              </span>
+            </div>
+          )}
         </header>
 
         <div className="chat-scroll flex-1 overflow-y-auto">

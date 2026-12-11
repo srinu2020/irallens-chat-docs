@@ -14,7 +14,7 @@ import documentsRouter from "./routes/documents";
 import chatRouter from "./routes/chat";
 import conversationsRouter from "./routes/conversations";
 import { requireAuth } from "./middleware/auth";
-import { ensureSchema } from "./db";
+import { ensureSchema, pool } from "./db";
 import { logRagConfig } from "./config/rag";
 import { logStorageConfig } from "./services/storage";
 import { buildAllowedOrigins, corsOriginDelegate } from "./config/cors";
@@ -151,7 +151,17 @@ app.get("/", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 // /me needs auth to resolve userId, mounted separately so signup/login stay public
-app.get("/api/auth/me", requireAuth, (req: any, res) => res.json({ userId: req.userId }));
+app.get("/api/auth/me", requireAuth, async (req: any, res) => {
+  try {
+    const result = await pool.query("SELECT id, email FROM users WHERE id = $1", [req.userId]);
+    const user = result.rows[0];
+    if (!user) return res.status(401).json({ error: "Not authenticated" });
+    res.json({ user: { id: user.id, email: user.email } });
+  } catch (err) {
+    console.error("GET /api/auth/me failed:", err);
+    res.status(500).json({ error: "Failed to load profile" });
+  }
+});
 app.use("/api/documents", documentsRouter);
 app.use("/api/conversations", conversationsRouter);
 app.use("/api/chat", chatRouter);
