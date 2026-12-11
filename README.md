@@ -23,7 +23,7 @@
 6. Delete document or account = **hard delete** (DB + S3 file).
 7. Thumbs up/down on answers → stored in `answer_logs` for later tuning (not fine-tuned yet).
 
-**Non-goals (intentional):** team sharing, streaming tokens, fine-tuning, background job queues.
+**Non-goals (intentional):** team sharing, streaming tokens, fine-tuning, Redis/Bull job queues (ingest is in-process after `202`).
 
 ---
 
