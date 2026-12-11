@@ -1,6 +1,8 @@
-# Render Blueprint — backend only.
-# Use Neon/Supabase for Postgres+pgvector (Render free Postgres often lacks pgvector).
-# After create: set DATABASE_URL to your Neon URL and remove/ignore chatdocs-db if unused.
+# Optional Blueprint. Preferred production path: CI builds → Docker Hub → Render
+# pulls a prebuilt image (see DEPLOY.md "CI/CD + Docker Hub").
+#
+# If you still use "Docker build from repo" instead of a registry image, keep
+# dockerfilePath / dockerContext below.
 
 databases:
   - name: chatdocs-db
@@ -11,15 +13,15 @@ services:
   - type: web
     name: chatdocs-backend
     runtime: docker
+    # Swap to image: docker.io/<DOCKERHUB_USERNAME>/docchat-backend:latest
+    # once CI/CD is pushing, and remove dockerfilePath/dockerContext.
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     plan: free
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: chatdocs-db
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: USE_MOCK_AI
@@ -32,9 +34,10 @@ services:
         value: "gemini-embedding-001"
       - key: PORT
         value: "4000"
+      - key: NODE_ENV
+        value: "production"
       - key: FRONTEND_URL
         sync: false
-      # S3 uploads — set these in the Render dashboard (do not commit secrets)
       - key: S3_BUCKET
         value: "virallens-docchat-uploads-prod"
       - key: S3_REGION

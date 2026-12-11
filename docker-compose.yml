@@ -1,5 +1,8 @@
 services:
+  # Optional local Postgres. Default stack uses Neon via DATABASE_URL in .env.
+  # Start with: docker compose --profile local-db up --build
   db:
+    profiles: ["local-db"]
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
@@ -23,13 +26,10 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/chatdocs
+      # DATABASE_URL comes from .env (Neon). Do not override here.
       FRONTEND_URL: http://localhost:3000
     ports:
       - "4000:4000"
-    depends_on:
-      db:
-        condition: service_healthy
     volumes:
       - uploads:/app/uploads
 

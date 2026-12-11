@@ -1,0 +1,13 @@
+node_modules
+dist
+uploads
+uploads/tmp
+*.log
+.env
+.env.*
+render.env
+.git
+.gitignore
+coverage
+**/*.test.ts
+src/scripts/fixtures
