@@ -9,8 +9,7 @@
 | **Health** | https://virallens-chat-docs-5a6w.onrender.com/health → `{"ok":true}` |
 | **Repo** | https://github.com/srinu2020/irallens-chat-docs |
 
-> **Cold start:** API is on Render **free tier**. After ~15 min idle it *can* sleep; the first request may take **30–60s**. Open `/health` once, then use the app. Frontend (Vercel) does not sleep.  
-> A GitHub Action (`.github/workflows/keep-alive.yml`) pings `/health` every ~10 minutes to reduce sleep during review — not 100% guaranteed on free tier.
+> **Cold start:** API is on Render **free tier**. After ~15 min idle it sleeps; the first request may take **30–60s**. Open `/health` once, then use the app. Frontend (Vercel) does not sleep.
 
 ---
 
