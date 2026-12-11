@@ -1,8 +1,5 @@
-# Optional Blueprint. Preferred production path: CI builds → Docker Hub → Render
-# pulls a prebuilt image (see DEPLOY.md "CI/CD + Docker Hub").
-#
-# If you still use "Docker build from repo" instead of a registry image, keep
-# dockerfilePath / dockerContext below.
+# Optional Blueprint. Production path: Render builds from this Dockerfile on
+# each push to main (see DEPLOY.md).
 
 databases:
   - name: chatdocs-db
