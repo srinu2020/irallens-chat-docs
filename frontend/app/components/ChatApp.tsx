@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "../../lib/api";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { SourceList } from "./SourceList";
 
 interface Doc {
   id: string;
@@ -469,23 +470,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                       <div>
                         <MarkdownMessage content={m.text} />
                         {m.citations && m.citations.length > 0 && (
-                          <div className="mt-4 space-y-2 border-t border-ink-200 pt-3">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-ink-400">
-                              Sources
-                            </p>
-                            {m.citations.map((c, j) => (
-                              <div
-                                key={j}
-                                className="rounded-xl border border-ink-200 bg-white/80 px-3 py-2 text-xs text-ink-600"
-                              >
-                                <span className="font-semibold text-ink-800">
-                                  {c.filename}
-                                  {c.page != null ? ` · p.${c.page}` : ""}
-                                </span>
-                                <p className="mt-1 line-clamp-3 text-ink-500">“{c.snippet}”</p>
-                              </div>
-                            ))}
-                          </div>
+                          <SourceList citations={m.citations} />
                         )}
                         {m.id && (
                           <div className="mt-3 flex items-center gap-1">
