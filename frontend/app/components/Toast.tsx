@@ -72,13 +72,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
+        className="pointer-events-none fixed left-1/2 top-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-stretch gap-2"
         aria-live="polite"
       >
         {items.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto animate-fade-up rounded-2xl border px-3.5 py-3 shadow-composer ${KIND_STYLES[t.kind]}`}
+            className={`pointer-events-auto animate-fade-down rounded-2xl border px-3.5 py-3 shadow-composer ${KIND_STYLES[t.kind]}`}
             role="status"
           >
             <div className="flex items-start gap-2.5">
