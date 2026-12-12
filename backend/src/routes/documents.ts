@@ -33,7 +33,7 @@ router.get("/", async (req: AuthedRequest, res) => {
   const result = await pool.query(
     `SELECT DISTINCT ON (d.id)
        d.id, d.filename, v.id AS version_id, v.version, v.status,
-       v.page_count, v.scanned_page_warning, v.created_at
+       v.page_count, v.scanned_page_warning, v.error_message, v.created_at
      FROM documents d
      JOIN document_versions v ON v.document_id = d.id
      WHERE d.owner_id = $1
@@ -61,7 +61,7 @@ router.get("/suggestions", async (req: AuthedRequest, res) => {
 router.get("/:id", async (req: AuthedRequest, res) => {
   const result = await pool.query(
     `SELECT d.id, d.filename, v.id AS version_id, v.version, v.status,
-            v.page_count, v.scanned_page_warning, v.created_at
+            v.page_count, v.scanned_page_warning, v.error_message, v.created_at
      FROM documents d
      JOIN document_versions v ON v.document_id = d.id
      WHERE d.id = $1 AND d.owner_id = $2

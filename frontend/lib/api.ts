@@ -45,19 +45,25 @@ export const api = {
     if (!res.ok && res.status !== 202) throw new Error(data.error || "Upload failed");
     return data;
   },
-  /** Poll until status is ready or failed (or timeout). */
+  /** Poll until status is ready or failed (or client wait timeout). */
   async waitForDocument(id: string, opts?: { timeoutMs?: number; intervalMs?: number }) {
-    const timeoutMs = opts?.timeoutMs ?? 180_000;
+    const timeoutMs = opts?.timeoutMs ?? 5 * 60_000;
     const intervalMs = opts?.intervalMs ?? 1500;
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       const data = await request(`/api/documents/${id}`);
-      const status = data.document?.status as string;
-      if (status === "ready") return data.document;
-      if (status === "failed") throw new Error("Document processing failed");
+      const doc = data.document;
+      const status = doc?.status as string;
+      if (status === "ready") return doc;
+      if (status === "failed") {
+        const reason = (doc?.error_message as string | undefined)?.trim();
+        throw new Error(reason || "Document processing failed");
+      }
       await new Promise((r) => setTimeout(r, intervalMs));
     }
-    throw new Error("Timed out waiting for document processing");
+    throw new Error(
+      "Timed out waiting for processing. The server may still be embedding in the background — check status under Your files, or retry in a few minutes."
+    );
   },
   listConversations: () => request("/api/conversations"),
   getConversation: (id: string) => request(`/api/conversations/${id}`),

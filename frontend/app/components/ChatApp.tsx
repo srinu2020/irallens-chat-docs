@@ -13,6 +13,7 @@ interface Doc {
   status: string;
   page_count: number | null;
   scanned_page_warning: number;
+  error_message?: string | null;
   created_at: string;
 }
 
@@ -196,8 +197,23 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
         "Parsing, OCR (if needed), and embeddings — this can take a minute."
       );
       if (docId) {
-        // Poll until ready so suggestions use the new chunks.
-        await api.waitForDocument(docId);
+        // Large CSVs need longer wait (Gemini free-tier embed RPM).
+        const waitMs = file.name.toLowerCase().endsWith(".csv") ? 20 * 60_000 : 5 * 60_000;
+        try {
+          await api.waitForDocument(docId, { timeoutMs: waitMs });
+        } catch (waitErr: any) {
+          await refreshDocs();
+          const waitMsg = String(waitErr?.message || "");
+          if (/timed out/i.test(waitMsg)) {
+            // File is stored; embeds may still finish in the background.
+            toast.warning(
+              "Still processing",
+              "Embeddings are taking longer than expected (Gemini rate limits). Watch status under Your files — refresh in a few minutes."
+            );
+            return;
+          }
+          throw waitErr;
+        }
         await refreshDocs();
       }
       toast.success("Document ready", "You can ask questions about this file now.");
@@ -419,6 +435,11 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                         v{d.version} · {d.status}
                         {d.scanned_page_warning > 0 ? " · may be scanned" : ""}
                       </p>
+                      {d.status === "failed" && d.error_message && (
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-red-600/90" title={d.error_message}>
+                          {d.error_message}
+                        </p>
+                      )}
                     </div>
                     <button
                       onClick={() => onDeleteDoc(d.id)}
