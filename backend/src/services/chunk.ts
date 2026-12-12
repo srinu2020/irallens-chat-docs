@@ -2,6 +2,7 @@ import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
 import { Document } from "@langchain/core/documents";
 import { ragConfig } from "../config/rag";
 import { ParsedPage } from "./parse";
+import { UploadKind } from "./filetype";
 
 export interface Chunk {
   page: number;
@@ -10,10 +11,17 @@ export interface Chunk {
 }
 
 // LangChain splitter per page — keeps page citations. Tunable via RAG_CHUNK_*.
-export async function chunkPages(pages: ParsedPage[]): Promise<Chunk[]> {
+export async function chunkPages(
+  pages: ParsedPage[],
+  kind: UploadKind = "pdf"
+): Promise<Chunk[]> {
+  // Larger chunks for dense CSVs so free-tier embed RPM stays workable.
+  const chunkSize = kind === "csv" ? Math.max(ragConfig.chunkSize, 1800) : ragConfig.chunkSize;
+  const chunkOverlap =
+    kind === "csv" ? Math.min(ragConfig.chunkOverlap, 150) : ragConfig.chunkOverlap;
   const splitter = new RecursiveCharacterTextSplitter({
-    chunkSize: ragConfig.chunkSize,
-    chunkOverlap: ragConfig.chunkOverlap,
+    chunkSize,
+    chunkOverlap,
     separators: ["\n\n", "\n•", "\n|", "\n-", "\n", ". ", " | ", " ", ""],
   });
 

@@ -18,20 +18,52 @@ export async function processDocumentVersion(opts: {
   const { ownerId, documentId, versionId, buffer, kind } = opts;
   try {
     const parsed = await parseUpload(buffer, kind);
-    const chunks = await chunkPages(parsed.pages);
+    const chunks = await chunkPages(parsed.pages, kind);
+    console.log(
+      `Ingest start doc=${documentId} version=${versionId} kind=${kind} pages=${parsed.pageCount} chunks=${chunks.length}`
+    );
+    if (chunks.length === 0) {
+      throw new Error("No extractable text found in this file");
+    }
+
     const embeddings = await embedBatch(chunks.map((c) => c.content));
 
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
 
-      for (let i = 0; i < chunks.length; i++) {
-        const c = chunks[i];
+      // Multi-row inserts keep Neon round-trips down for large CSVs.
+      const INSERT_BATCH = 50;
+      for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
+        const slice = chunks.slice(i, i + INSERT_BATCH);
+        const values: string[] = [];
+        const params: unknown[] = [];
+        slice.forEach((c, j) => {
+          const emb = embeddings[i + j];
+          if (!emb || emb.length === 0) {
+            throw new Error(
+              `Missing embedding for chunk ${i + j} (Gemini rate limit / empty vector). Try again in a minute.`
+            );
+          }
+          const o = params.length;
+          values.push(
+            `($${o + 1}, $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, $${o + 6}, $${o + 7}::vector)`
+          );
+          params.push(
+            versionId,
+            documentId,
+            ownerId,
+            c.page,
+            c.index,
+            c.content,
+            toVectorLiteral(emb)
+          );
+        });
         await client.query(
           `INSERT INTO document_chunks
              (version_id, document_id, owner_id, page, chunk_index, content, embedding)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [versionId, documentId, ownerId, c.page, c.index, c.content, toVectorLiteral(embeddings[i])]
+           VALUES ${values.join(",")}`,
+          params
         );
       }
 

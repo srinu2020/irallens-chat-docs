@@ -180,7 +180,12 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     setUploading(true);
     setUploadError("");
     try {
-      toast.info("Uploading…", file.name);
+      toast.info(
+        "Uploading…",
+        file.name.toLowerCase().endsWith(".csv")
+          ? "Large CSVs can take several minutes to embed (Gemini rate limits)."
+          : file.name
+      );
       // Fast accept (202): file stored, parse/embed continue in background.
       const data = await api.uploadDocument(file);
       await refreshDocs();
