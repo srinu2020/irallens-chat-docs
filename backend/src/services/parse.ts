@@ -1,12 +1,13 @@
-// Parses a PDF into per-page text.
-// 1) pdfjs positional extraction (tables as row/column aligned lines)
-// 2) OCR fallback for near-empty pages (scanned images) via poppler + tesseract
+// Parses uploaded files into per-page text for chunking + citations.
+// PDF: pdfjs (+ OCR for empty pages). CSV / DOCX: text extract with synthetic pages.
 import fs from "fs";
 import os from "os";
 import path from "path";
+import mammoth from "mammoth";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
 import { ragConfig } from "../config/rag";
 import { ocrPdfPage, ocrToolsAvailable } from "./ocr";
+import { UploadKind } from "./filetype";
 
 (pdfjsLib as any).GlobalWorkerOptions.workerSrc = false;
 
@@ -90,5 +91,133 @@ export async function parsePdf(buffer: Buffer): Promise<ParsedDocument> {
     } catch {
       // ignore
     }
+  }
+}
+
+/** Split a CSV into RFC4180-ish rows (handles quoted commas / newlines). */
+function splitCsvRows(text: string): string[] {
+  const rows: string[] = [];
+  let row = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        row += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+        row += ch;
+      }
+      continue;
+    }
+    if ((ch === "\n" || ch === "\r") && !inQuotes) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      if (row.trim()) rows.push(row);
+      row = "";
+      continue;
+    }
+    row += ch;
+  }
+  if (row.trim()) rows.push(row);
+  return rows;
+}
+
+function csvRowToCells(row: string): string[] {
+  const cells: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+  for (let i = 0; i < row.length; i++) {
+    const ch = row[i];
+    if (ch === '"') {
+      if (inQuotes && row[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+    if (ch === "," && !inQuotes) {
+      cells.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+export function parseCsv(buffer: Buffer): ParsedDocument {
+  const text = buffer.toString("utf8").replace(/^\uFEFF/, "");
+  const rows = splitCsvRows(text);
+  if (rows.length === 0) {
+    return {
+      pages: [{ page: 1, text: "", looksEmpty: true, usedOcr: false }],
+      pageCount: 1,
+      scannedPageWarning: 1,
+    };
+  }
+
+  const header = csvRowToCells(rows[0]).join(" | ");
+  const dataRows = rows.slice(1);
+  const ROWS_PER_PAGE = 40;
+  const pages: ParsedPage[] = [];
+
+  if (dataRows.length === 0) {
+    pages.push({ page: 1, text: header, looksEmpty: false, usedOcr: false });
+  } else {
+    for (let i = 0; i < dataRows.length; i += ROWS_PER_PAGE) {
+      const slice = dataRows.slice(i, i + ROWS_PER_PAGE);
+      const body = slice.map((r) => csvRowToCells(r).join(" | ")).join("\n");
+      const pageText = `CSV columns: ${header}\n${body}`;
+      pages.push({
+        page: pages.length + 1,
+        text: pageText,
+        looksEmpty: false,
+        usedOcr: false,
+      });
+    }
+  }
+
+  return { pages, pageCount: pages.length, scannedPageWarning: 0 };
+}
+
+export async function parseDocx(buffer: Buffer): Promise<ParsedDocument> {
+  const result = await mammoth.extractRawText({ buffer });
+  const text = (result.value || "").replace(/\r\n/g, "\n").trim();
+  if (!text) {
+    return {
+      pages: [{ page: 1, text: "", looksEmpty: true, usedOcr: false }],
+      pageCount: 1,
+      scannedPageWarning: 1,
+    };
+  }
+
+  // Synthetic pages ~3k chars so citations stay useful for long Word docs.
+  const PAGE_CHARS = 3000;
+  const pages: ParsedPage[] = [];
+  for (let i = 0; i < text.length; i += PAGE_CHARS) {
+    const slice = text.slice(i, i + PAGE_CHARS).trim();
+    if (!slice) continue;
+    pages.push({ page: pages.length + 1, text: slice, looksEmpty: false, usedOcr: false });
+  }
+
+  return {
+    pages: pages.length ? pages : [{ page: 1, text, looksEmpty: false, usedOcr: false }],
+    pageCount: Math.max(pages.length, 1),
+    scannedPageWarning: 0,
+  };
+}
+
+export async function parseUpload(buffer: Buffer, kind: UploadKind): Promise<ParsedDocument> {
+  switch (kind) {
+    case "pdf":
+      return parsePdf(buffer);
+    case "csv":
+      return parseCsv(buffer);
+    case "docx":
+      return parseDocx(buffer);
   }
 }

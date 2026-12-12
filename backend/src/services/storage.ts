@@ -50,11 +50,12 @@ function parseS3Uri(ref: string): { bucket: string; key: string } | null {
   return { bucket: without.slice(0, slash), key: without.slice(slash + 1) };
 }
 
-/** Persist a PDF and return the value to store in document_versions.storage_path. */
-export async function savePdf(
+/** Persist an uploaded file and return the value for document_versions.storage_path. */
+export async function saveUpload(
   ownerId: string,
   originalFilename: string,
-  buffer: Buffer
+  buffer: Buffer,
+  contentType = "application/octet-stream"
 ): Promise<string> {
   const safeName = originalFilename.replace(/[^\w.\-()+ ]+/g, "_");
   if (isS3Enabled()) {
@@ -64,7 +65,7 @@ export async function savePdf(
         Bucket: bucket,
         Key: key,
         Body: buffer,
-        ContentType: "application/pdf",
+        ContentType: contentType,
       })
     );
     return s3Uri(key);
@@ -73,6 +74,15 @@ export async function savePdf(
   const localPath = path.join(UPLOAD_DIR, `${uuid()}-${safeName}`);
   fs.writeFileSync(localPath, buffer);
   return localPath;
+}
+
+/** @deprecated use saveUpload */
+export async function savePdf(
+  ownerId: string,
+  originalFilename: string,
+  buffer: Buffer
+): Promise<string> {
+  return saveUpload(ownerId, originalFilename, buffer, "application/pdf");
 }
 
 export async function deleteStored(ref: string | null | undefined): Promise<void> {

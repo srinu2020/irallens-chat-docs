@@ -1,7 +1,8 @@
 import { pool, toVectorLiteral } from "../db";
-import { parsePdf } from "./parse";
+import { parseUpload } from "./parse";
 import { chunkPages } from "./chunk";
 import { embedBatch } from "./embeddings";
+import { UploadKind } from "./filetype";
 
 /**
  * Parse → chunk → embed → activate version.
@@ -12,10 +13,11 @@ export async function processDocumentVersion(opts: {
   documentId: string;
   versionId: string;
   buffer: Buffer;
+  kind: UploadKind;
 }): Promise<void> {
-  const { ownerId, documentId, versionId, buffer } = opts;
+  const { ownerId, documentId, versionId, buffer, kind } = opts;
   try {
-    const parsed = await parsePdf(buffer);
+    const parsed = await parseUpload(buffer, kind);
     const chunks = await chunkPages(parsed.pages);
     const embeddings = await embedBatch(chunks.map((c) => c.content));
 

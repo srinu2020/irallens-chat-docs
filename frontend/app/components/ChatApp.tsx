@@ -180,7 +180,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
     setUploading(true);
     setUploadError("");
     try {
-      toast.info("Uploading PDF…", file.name);
+      toast.info("Uploading…", file.name);
       // Fast accept (202): file stored, parse/embed continue in background.
       const data = await api.uploadDocument(file);
       await refreshDocs();
@@ -195,7 +195,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
         await api.waitForDocument(docId);
         await refreshDocs();
       }
-      toast.success("Document ready", "You can ask questions about this PDF now.");
+      toast.success("Document ready", "You can ask questions about this file now.");
       await loadSuggestions();
     } catch (err: any) {
       setUploadError(err.message);
@@ -334,7 +334,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
       <input
         ref={fileInput}
         type="file"
-        accept="application/pdf"
+        accept=".pdf,.csv,.docx,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         className="hidden"
         onChange={onUpload}
         disabled={uploading}
@@ -402,7 +402,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
             {docsOpen && (
               <div className="max-h-48 space-y-1 overflow-y-auto px-3 pb-3">
                 {docs.length === 0 && (
-                  <p className="px-1 text-xs text-ink-400">No PDFs yet. Use the paperclip below to attach one.</p>
+                  <p className="px-1 text-xs text-ink-400">No files yet. Use the paperclip below to attach one.</p>
                 )}
                 {docs.map((d) => (
                   <div key={d.id} className="group flex items-start gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-white/80">
@@ -479,10 +479,10 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
               {!showSuggestionChips ? (
                 <>
                   <p className="font-display text-3xl font-semibold tracking-tight text-ink-900 animate-fade-up">
-                    Upload a PDF to get started
+                    Upload a file to get started
                   </p>
                   <p className="mt-3 max-w-md text-ink-500 animate-fade-up" style={{ animationDelay: "40ms" }}>
-                    Upload a text PDF first. Suggested questions appear only after the file is uploaded.
+                    PDF, CSV, or Word (.docx). Suggested questions appear after the file is ready.
                   </p>
                   <button
                     type="button"
@@ -491,7 +491,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                     className="mt-8 rounded-2xl bg-ink-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-ink-800 animate-fade-up"
                     style={{ animationDelay: "80ms" }}
                   >
-                    {uploading || loadingSuggestions ? "Processing…" : "Upload PDF"}
+                    {uploading || loadingSuggestions ? "Processing…" : "Upload file"}
                   </button>
                   <p className="mt-4 text-xs text-ink-400 animate-fade-up" style={{ animationDelay: "100ms" }}>
                     Or use the paperclip under the message box
@@ -503,7 +503,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                     What do you want to know?
                   </p>
                   <p className="mt-3 max-w-md text-ink-500 animate-fade-up" style={{ animationDelay: "40ms" }}>
-                    Suggestions below are based on the PDF you just uploaded. Or type your own question.
+                    Suggestions below are based on the file you just uploaded. Or type your own question.
                   </p>
                   {suggestions.length > 0 ? (
                     <div
@@ -526,7 +526,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                     </div>
                   ) : (
                     <p className="mt-8 text-sm text-ink-400 animate-fade-up" style={{ animationDelay: "80ms" }}>
-                      Preparing suggestions from your PDF…
+                      Preparing suggestions from your file…
                     </p>
                   )}
                 </>
@@ -620,9 +620,9 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
                   type="button"
                   onClick={pickFile}
                   disabled={uploading}
-                  title="Attach PDF"
+                  title="Attach PDF, CSV, or Word (.docx)"
                   className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-ink-500 transition hover:bg-ink-100 hover:text-ink-800 disabled:opacity-40"
-                  aria-label="Attach PDF"
+                  aria-label="Attach PDF, CSV, or Word document"
                 >
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -650,7 +650,7 @@ export function ChatApp({ conversationId }: { conversationId?: string }) {
               </div>
             </form>
             <p className="mt-2 text-center text-[11px] text-ink-400">
-              Paperclip = upload PDF · Files live under “Your files” · Enter to send
+              Paperclip = PDF / CSV / DOCX · Files live under “Your files” · Enter to send
             </p>
           </div>
         </div>

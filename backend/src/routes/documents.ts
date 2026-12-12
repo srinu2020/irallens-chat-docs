@@ -5,8 +5,14 @@ import path from "path";
 import { pool } from "../db";
 import { AuthedRequest, requireAuth } from "../middleware/auth";
 import { suggestQuestionsForUser } from "../services/suggestions";
-import { deleteStored, savePdf } from "../services/storage";
+import { deleteStored, saveUpload } from "../services/storage";
 import { processDocumentVersion } from "../services/ingest";
+import {
+  ALLOWED_UPLOAD_HINT,
+  contentTypeFor,
+  detectUploadKind,
+  extensionOf,
+} from "../services/filetype";
 
 const router = Router();
 
@@ -68,15 +74,24 @@ router.get("/:id", async (req: AuthedRequest, res) => {
 });
 
 /**
- * Fast upload: store PDF + create processing version, return immediately.
+ * Fast upload: store file + create processing version, return immediately.
  * Parse / OCR / embed run in the background (see processDocumentVersion).
  */
 router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) => {
   const file = req.file;
   if (!file) return res.status(400).json({ error: "No file uploaded" });
-  if (file.mimetype !== "application/pdf" && !file.originalname.toLowerCase().endsWith(".pdf")) {
+
+  if (extensionOf(file.originalname) === ".doc") {
     unlinkQuiet(file.path);
-    return res.status(400).json({ error: "Only PDF files are supported in this version" });
+    return res.status(400).json({
+      error: "Legacy .doc is not supported. Please save the file as .docx and upload again.",
+    });
+  }
+
+  const kind = detectUploadKind(file.originalname, file.mimetype);
+  if (!kind) {
+    unlinkQuiet(file.path);
+    return res.status(400).json({ error: ALLOWED_UPLOAD_HINT });
   }
 
   let versionId: string | null = null;
@@ -108,7 +123,12 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
       nextVersion = 1;
     }
 
-    storagePath = await savePdf(req.userId!, file.originalname, buffer);
+    storagePath = await saveUpload(
+      req.userId!,
+      file.originalname,
+      buffer,
+      contentTypeFor(kind)
+    );
     unlinkQuiet(file.path);
 
     const versionInsert = await pool.query(
@@ -128,6 +148,7 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
         version: nextVersion,
         versionId,
         status: "processing",
+        kind,
       },
       message: "Upload accepted. Parsing and embedding continue in the background.",
     });
@@ -138,6 +159,7 @@ router.post("/upload", upload.single("file"), async (req: AuthedRequest, res) =>
       documentId: documentId!,
       versionId: versionId!,
       buffer,
+      kind,
     });
   } catch (err) {
     console.error("Upload failed:", err);

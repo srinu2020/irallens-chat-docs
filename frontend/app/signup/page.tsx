@@ -18,7 +18,7 @@ export default function SignupPage() {
     toast.info("Creating account…", "If this hangs, the API may be waking up (30–60s).");
     try {
       await api.signup(email, password);
-      toast.success("Account created", "You’re signed in — upload a PDF to start.");
+      toast.success("Account created", "You’re signed in — upload a PDF, CSV, or Word file to start.");
       // Full navigation so the auth cookie is reliably available on the next page.
       window.location.assign("/dashboard");
     } catch (err: any) {
